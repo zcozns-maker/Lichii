@@ -166,7 +166,10 @@ void NotifyJoyCon2LinkLayout(bool split) {
                    {boost::asio::ip::address_v4::loopback(), 26772}, 0, error);
 }
 
-JoyCon2Link::JoyCon2Link(std::string engine) : InputEngine(std::move(engine)) {
+JoyCon2Link::JoyCon2Link(std::string engine) : JoyCon2Link(std::move(engine), 26771) {}
+
+JoyCon2Link::JoyCon2Link(std::string engine, std::uint16_t port)
+    : InputEngine(std::move(engine)), listen_port{port} {
     for (int side = 0; side < 2; ++side) {
         const auto id = Identifier(side);
         PreSetController(id);
@@ -190,6 +193,10 @@ JoyCon2Link::JoyCon2Link(std::string engine) : InputEngine(std::move(engine)) {
         });
         direct_listening.store(listening_result.get());
     }
+}
+
+std::uint16_t JoyCon2Link::GetListenPort() const {
+    return bound_port.load();
 }
 
 Common::Input::ButtonNames JoyCon2Link::GetUIName(const Common::ParamPackage& params) const {
@@ -372,7 +379,7 @@ void JoyCon2Link::Run(std::stop_token stop, std::promise<bool>& listening) {
     boost::system::error_code error;
     socket.open(udp::v4(), error);
     if (!error) {
-        socket.bind({boost::asio::ip::address_v4::loopback(), 26771}, error);
+        socket.bind({boost::asio::ip::address_v4::loopback(), listen_port}, error);
     }
     if (!error) {
         socket.non_blocking(true, error);
@@ -383,6 +390,7 @@ void JoyCon2Link::Run(std::stop_token stop, std::promise<bool>& listening) {
         return;
     }
     available.store(true);
+    bound_port.store(socket.local_endpoint(error).port());
     listening.set_value(true);
     struct State {
         Clock::time_point received{};
@@ -528,6 +536,7 @@ void JoyCon2Link::Run(std::stop_token stop, std::promise<bool>& listening) {
         }
     }
     available.store(false);
+    bound_port.store(0);
     direct_listening.store(false);
 }
 

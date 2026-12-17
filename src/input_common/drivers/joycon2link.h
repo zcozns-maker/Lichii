@@ -42,6 +42,9 @@ bool JoyCon2LinkDirectListening();
 class JoyCon2Link final : public InputEngine {
 public:
     explicit JoyCon2Link(std::string engine);
+    /// Listens on 'port' instead of the JoyCon2Link Direct port (26771), so tests can use a
+    /// free port. 0 lets the system pick one, which GetListenPort() returns once listening.
+    JoyCon2Link(std::string engine, std::uint16_t port);
     std::vector<Common::ParamPackage> GetInputDevices() const override;
     ButtonMapping GetButtonMappingForDevice(const Common::ParamPackage& params) override;
     AnalogMapping GetAnalogMappingForDevice(const Common::ParamPackage& params) override;
@@ -53,6 +56,8 @@ public:
     bool IsVibrationEnabled(const PadIdentifier& identifier) override;
     bool HoldsVibration(const PadIdentifier& identifier,
                         Common::Input::VibrationSide side) override;
+    /// The port the reader listens on, or 0 when it is not listening.
+    std::uint16_t GetListenPort() const;
 
 private:
     void Run(std::stop_token stop, std::promise<bool>& listening);
@@ -69,6 +74,8 @@ private:
     std::array<std::array<JoyCon2LinkWire::Rumble, 2>, 2> rumble_sides{};
 
     std::atomic<bool> available{};
+    std::uint16_t listen_port{26771};
+    std::atomic<std::uint16_t> bound_port{};
     std::jthread reader;
 };
 
