@@ -3,6 +3,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <future>
 #include <mutex>
 #include <thread>
@@ -66,12 +67,23 @@ private:
     JoyCon2LinkWire::Rumble DesiredRumble(int side);
     // Forget every cached vibration (vibration or Direct turned off).
     void ClearRumble();
-    // Forget one hand's cached vibration (that hand disconnected or timed out).
-    void ClearHandRumble(int side);
+    // Forget one hand's cached vibration and mark the hand as not live (that hand disconnected or
+    // timed out). Starts a new rumble session for the hand.
+    void EndHandRumbleSession(int side);
+    // Mark a hand as live with no cached vibration (that hand connected). Starts a new rumble
+    // session for the hand.
+    void BeginHandRumbleSession(int side);
+    // Number of rumble sessions started for a hand. It changes whenever the hand disconnects,
+    // times out or connects, so rumble output kept for an earlier connection can be dropped.
+    std::uint64_t HandRumbleSession(int side);
 
     std::mutex rumble_mutex;
     // [hand][emulated side: 0 = left or both, 1 = right or both]
     std::array<std::array<JoyCon2LinkWire::Rumble, 2>, 2> rumble_sides{};
+    // [hand] True while a controller connection owns the hand. Requests while it is false are
+    // ignored, so a hand that connects later does not start with an old vibration.
+    std::array<bool, 2> rumble_hand_live{};
+    std::array<std::uint64_t, 2> rumble_sessions{};
 
     std::atomic<bool> available{};
     std::uint16_t listen_port{26771};

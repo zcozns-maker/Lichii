@@ -208,6 +208,21 @@ Common::Input::VibrationStatus Vibration(float amplitude) {
     };
 }
 
+// Receives rumble sent to 'to_sender' for 'duration', while 'sender' keeps hand 'side' alive with
+// reports (a hand times out after 250 ms without reports).
+std::vector<RumblePacket> ReceiveRumbleWhileAlive(const Reader& reader, Sender& sender, int side,
+                                                  Sender& to_sender,
+                                                  std::chrono::milliseconds duration) {
+    std::vector<std::vector<std::uint8_t>> packets;
+    const auto end = std::chrono::steady_clock::now() + duration;
+    while (std::chrono::steady_clock::now() < end) {
+        sender.Send(reader.Endpoint(), Report(side, true, BitX));
+        auto got = to_sender.Receive(40ms);
+        packets.insert(packets.end(), got.begin(), got.end());
+    }
+    return RumblePackets(packets);
+}
+
 } // namespace
 
 TEST_CASE("JoyCon2Link Direct reader needs Direct on or the launch override",
@@ -293,21 +308,6 @@ TEST_CASE("JoyCon2Link Direct only hears the sender that connected a hand",
         other.Send(to, Report(1, true, BitX));
         REQUIRE(WaitFor([&] { return Pressed(reader, 1, X); }));
     }
-}
-
-// Receives rumble sent to 'to_sender' for 'duration', while 'sender' keeps hand 'side' alive with
-// reports (a hand times out after 250 ms without reports).
-std::vector<RumblePacket> ReceiveRumbleWhileAlive(const Reader& reader, Sender& sender, int side,
-                                                  Sender& to_sender,
-                                                  std::chrono::milliseconds duration) {
-    std::vector<std::vector<std::uint8_t>> packets;
-    const auto end = std::chrono::steady_clock::now() + duration;
-    while (std::chrono::steady_clock::now() < end) {
-        sender.Send(reader.Endpoint(), Report(side, true, BitX));
-        auto got = to_sender.Receive(40ms);
-        packets.insert(packets.end(), got.begin(), got.end());
-    }
-    return RumblePackets(packets);
 }
 
 TEST_CASE("JoyCon2Link Direct rumble is not carried over to the next connection of a hand",

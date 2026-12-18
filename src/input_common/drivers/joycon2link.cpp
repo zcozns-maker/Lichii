@@ -242,6 +242,10 @@ Common::Input::DriverResult JoyCon2Link::SetVibration(
         .high_frequency = vibration.high_frequency,
     };
     std::scoped_lock lock{rumble_mutex};
+    if (!rumble_hand_live[static_cast<std::size_t>(hand)]) {
+        // No connection owns this hand. Do not cache the request for the next connection.
+        return Common::Input::DriverResult::Success;
+    }
     auto& sides = rumble_sides[static_cast<std::size_t>(hand)];
     if (vibration.side != Common::Input::VibrationSide::Right) {
         sides[0] = rumble;
@@ -279,9 +283,25 @@ void JoyCon2Link::ClearRumble() {
     rumble_sides = {};
 }
 
-void JoyCon2Link::ClearHandRumble(int side) {
+void JoyCon2Link::EndHandRumbleSession(int side) {
     std::scoped_lock lock{rumble_mutex};
-    rumble_sides[static_cast<std::size_t>(side)] = {};
+    const auto hand = static_cast<std::size_t>(side);
+    rumble_sides[hand] = {};
+    rumble_hand_live[hand] = false;
+    ++rumble_sessions[hand];
+}
+
+void JoyCon2Link::BeginHandRumbleSession(int side) {
+    std::scoped_lock lock{rumble_mutex};
+    const auto hand = static_cast<std::size_t>(side);
+    rumble_sides[hand] = {};
+    rumble_hand_live[hand] = true;
+    ++rumble_sessions[hand];
+}
+
+std::uint64_t JoyCon2Link::HandRumbleSession(int side) {
+    std::scoped_lock lock{rumble_mutex};
+    return rumble_sessions[static_cast<std::size_t>(side)];
 }
 
 JoyCon2LinkWire::Rumble JoyCon2Link::DesiredRumble(int side) {
@@ -406,13 +426,14 @@ void JoyCon2Link::Run(std::stop_token stop, std::promise<bool>& listening) {
         Clock::time_point next{};
         std::uint16_t sequence{};
         int stops_left{};
+        std::uint64_t session{};
     };
     std::array<RumbleOut, 2> rumble_out{};
     const auto neutral = [&](int side) {
         Common::JoyCon2LinkOptical::Clear(static_cast<std::size_t>(side));
         ResetControllerInput(Identifier(side));
         // A hand that comes back must not resume the old vibration without a new request.
-        ClearHandRumble(side);
+        EndHandRumbleSession(side);
     };
     while (!stop.stop_requested()) {
         // Bound the drain so disconnect timeouts and shutdown can run under load.
@@ -444,12 +465,18 @@ void JoyCon2Link::Run(std::stop_token stop, std::promise<bool>& listening) {
                 continue;
             }
             const auto delta = hand.connected ? report->timestamp - hand.timestamp : 0;
+            const bool was_connected = hand.connected;
             hand = {Clock::now(), report->timestamp, report->connected};
             if (!report->connected) {
                 neutral(report->side);
                 continue;
             }
             client = sender;
+            if (!was_connected) {
+                // A new connection for this hand starts without rumble or stop retries kept for an
+                // earlier connection, which may have gone to another endpoint.
+                BeginHandRumbleSession(report->side);
+            }
             const auto id = Identifier(report->side);
             for (const auto& binding : Buttons(report->side)) {
                 SetButton(id, static_cast<int>(binding.button),
@@ -498,6 +525,14 @@ void JoyCon2Link::Run(std::stop_token stop, std::promise<bool>& listening) {
         }
         for (int side = 0; side < 2; ++side) {
             auto& out = rumble_out[static_cast<std::size_t>(side)];
+            // Drop what was sent, and stop retries still pending, for an earlier connection of
+            // this hand, so they are not delivered to the connection that owns it now.
+            if (const auto session = HandRumbleSession(side); session != out.session) {
+                out.session = session;
+                out.sent = {};
+                out.stops_left = 0;
+                out.next = {};
+            }
             auto want = rumble_on ? DesiredRumble(side) : JoyCon2LinkWire::Rumble{};
             if (want.Silent()) {
                 want = {};
