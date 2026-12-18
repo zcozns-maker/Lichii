@@ -157,3 +157,66 @@ TEST_CASE("A deferred JoyCon2Link Direct reconnect applies the supported fallbac
         REQUIRE_FALSE(controller.IsConnected());
     }
 }
+
+TEST_CASE("A JoyCon2Link Direct Join keeps P2 disconnected when a deferred reconnect is replayed",
+          "[hid][emulated_controller][joycon2link]") {
+    DirectDualSetup setup;
+    const auto saved_p2 = Settings::values.players.GetValue()[1];
+    Settings::values.players.GetValue()[1].connected = true;
+    Settings::values.players.GetValue()[1].controller_type =
+        Settings::ControllerType::DualJoyconDetached;
+
+    EmulatedController p2(NpadIdType::Player2);
+    p2.ReloadFromSettings();
+
+    NpadStyleTag pro_only{};
+    pro_only.fullkey.Assign(1);
+    NpadStyleTag dual_only = Style(NpadStyleIndex::JoyconDual);
+
+    // P2 is configured as Dual Joy-Cons, but the game only supports Pro Controllers, so P2 is
+    // connected as a Pro Controller. Its original style stays Dual Joy-Cons.
+    p2.SetSupportedNpadStyleTag(pro_only);
+    REQUIRE(p2.IsConnected());
+    REQUIRE(p2.GetNpadStyleIndex() == NpadStyleIndex::Fullkey);
+
+    // A Join blocks reconnects. It saw P2 connected.
+    p2.SetInputReconnectBlocked(true);
+
+    SECTION("Join disconnects P2 between two guest style updates") {
+        // U1: the game supports Dual Joy-Cons only. The reconnect with the original style is
+        // deferred, and the unsupported Pro Controller falls back to Dual Joy-Cons.
+        p2.SetSupportedNpadStyleTag(dual_only);
+        REQUIRE(p2.IsConnected());
+        REQUIRE(p2.GetNpadStyleIndex() == NpadStyleIndex::JoyconDual);
+
+        // The Join takes P2 out of the joined layout.
+        p2.DisconnectForDirectJoin();
+        REQUIRE_FALSE(p2.IsConnected());
+
+        // U2: the game supports Pro Controllers only. P2 is disconnected, so nothing happens now.
+        p2.SetSupportedNpadStyleTag(pro_only);
+        REQUIRE_FALSE(p2.IsConnected());
+
+        // Unblocking replays the deferred reconnect. P2 must stay disconnected, as the Join left it.
+        p2.SetInputReconnectBlocked(false);
+        REQUIRE_FALSE(p2.IsConnected());
+    }
+
+    SECTION("Without a Join disconnect, the replay still applies the fallback") {
+        // Same updates, but P2 is disconnected because the game stopped supporting its style, not
+        // by the Join. This is the case of a failed layout switch, which needs the fallback.
+        p2.SetSupportedNpadStyleTag(dual_only);
+        REQUIRE(p2.IsConnected());
+        p2.SetSupportedNpadStyleTag(Style(NpadStyleIndex::JoyconLeft));
+        REQUIRE_FALSE(p2.IsConnected());
+        p2.SetSupportedNpadStyleTag(pro_only);
+        REQUIRE_FALSE(p2.IsConnected());
+
+        p2.SetInputReconnectBlocked(false);
+        REQUIRE(p2.IsConnected());
+        REQUIRE(p2.GetNpadStyleIndex() == NpadStyleIndex::Fullkey);
+    }
+
+    p2.SetInputReconnectBlocked(false);
+    Settings::values.players.GetValue()[1] = saved_p2;
+}

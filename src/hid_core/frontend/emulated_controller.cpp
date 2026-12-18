@@ -1994,25 +1994,36 @@ void EmulatedController::CommitNpadStyleIndex(NpadStyleIndex style) {
     original_npad_type.store(style);
 }
 
+void EmulatedController::DisconnectForDirectJoin() {
+    Disconnect();
+    std::scoped_lock reconnect_lock{input_reconnect_mutex};
+    if (input_reconnect_blocked) {
+        direct_join_disconnected = true;
+    }
+}
+
 void EmulatedController::SetInputReconnectBlocked(bool blocked) {
     bool replay = false;
+    bool join_disconnected = false;
     {
         std::scoped_lock reconnect_lock{input_reconnect_mutex};
         input_reconnect_blocked = blocked;
         replay = !blocked && std::exchange(style_reconnect_skipped, false);
+        join_disconnected = std::exchange(direct_join_disconnected, false);
     }
     if (replay) {
         // A supported-style update skipped its reconnect while blocked. Run it for the style that
         // is configured now. Only the reconnect runs again: the supported styles are not written,
         // so a newer update from the game that lands meanwhile is not replaced by an older copy.
-        if (!IsConnected() && !IsControllerSupported()) {
+        if (!join_disconnected && !IsConnected() && !IsControllerSupported()) {
             // While the reconnect was deferred, the game stopped supporting the current style, so
             // the controller was disconnected and stayed so. ReconnectForSupportedStyles() would
             // return at once for a disconnected controller, and the supported fallback (for example
             // Dual Joy-Cons to a Pro Controller) would never run. Apply it here instead, as a
-            // supported-style update does for a connected controller. A controller that a layout
-            // switch disconnected on purpose (P2 on Join) is left alone while it is disconnected in
-            // a style the game supports.
+            // supported-style update does for a connected controller. A controller that is
+            // disconnected in a style the game supports is left alone. So is P2 when a Join
+            // disconnected it on purpose (see DisconnectForDirectJoin), even if the game does not
+            // support its style but allows a fallback.
             ConnectFallbackStyle();
         }
         ReconnectForSupportedStyles();

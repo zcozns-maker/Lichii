@@ -2043,7 +2043,7 @@ void MainWindow::InitializeHotkeys() {
             bind(p2, right, Style::JoyconRight);
         } else {
             if (p2_was_connected) {
-                p2->Disconnect();
+                p2->DisconnectForDirectJoin();
             }
             auto dual = defaults(direct_devices[2]);
             InputCommon::KeepCustomJoyCon2LinkBindings(dual, p2_bindings, p2_defaults, 1);

@@ -217,6 +217,10 @@ public:
     void SetNpadStyleIndex(NpadStyleIndex npad_type_);
     void CommitNpadStyleIndex(NpadStyleIndex style);
     void SetInputReconnectBlocked(bool blocked);
+    /// Disconnects the controller on purpose for a JoyCon2Link Direct Join (P2 leaves the joined
+    /// layout). While reconnects are blocked, a deferred supported-style reconnect replayed on
+    /// unblock then does not reconnect it through the supported fallback.
+    void DisconnectForDirectJoin();
     /// Connects in the current style, or in the style the supported-style fallback picks when the
     /// game does not support the current one (JoyCon2Link Direct Join/Split rollback).
     void ConnectWithSupportedFallback();
@@ -680,6 +684,9 @@ private:
     bool input_reconnect_blocked{};
     // A supported-style update skipped its reconnect while input_reconnect_blocked was set.
     bool style_reconnect_skipped{};
+    // A JoyCon2Link Direct Join disconnected this controller on purpose while reconnects were
+    // blocked (see DisconnectForDirectJoin).
+    bool direct_join_disconnected{};
     /// Guards which devices motion_devices and output_devices hold (not the devices' state), for
     /// the threads that call them. Never held while a device is called or destroyed.
     mutable std::mutex device_mutex;
