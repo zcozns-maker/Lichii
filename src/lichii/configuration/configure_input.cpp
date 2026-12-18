@@ -8,6 +8,7 @@
 #include <memory>
 #include <thread>
 
+#include <QMessageBox>
 #include <QSignalBlocker>
 #include <QTabBar>
 #include <QVBoxLayout>
@@ -244,6 +245,16 @@ void ConfigureInput::Initialize(InputCommon::InputSubsystem* input_subsystem,
             auto* const p1 = player_controllers[0];
             auto* const p2 = player_controllers[1];
             if (!p1->CanSelectDirectJoyCon(0) || !p2->CanSelectDirectJoyCon(1)) {
+                return;
+            }
+            // As the Join/Split hotkey does, do not take over a connected P2 that is not a
+            // JoyCon2Link Direct controller: Split would replace its device and lose its custom
+            // bindings.
+            if (connected_controller_checkboxes[1]->isChecked() && !p2->UsesDirectJoyCon()) {
+                QMessageBox::information(
+                    this, tr("Split Joy-Cons across P1 and P2"),
+                    tr("Player 2 is connected with a controller that is not a JoyCon2Link Direct "
+                       "Joy-Con. Disconnect Player 2 or change its device first."));
                 return;
             }
             // Keep the bindings each player customized on the hand it now has, P1's over P2's.
