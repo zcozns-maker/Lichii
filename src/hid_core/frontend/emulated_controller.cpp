@@ -2005,6 +2005,16 @@ void EmulatedController::SetInputReconnectBlocked(bool blocked) {
         // A supported-style update skipped its reconnect while blocked. Run it for the style that
         // is configured now. Only the reconnect runs again: the supported styles are not written,
         // so a newer update from the game that lands meanwhile is not replaced by an older copy.
+        if (!IsConnected() && !IsControllerSupported()) {
+            // While the reconnect was deferred, the game stopped supporting the current style, so
+            // the controller was disconnected and stayed so. ReconnectForSupportedStyles() would
+            // return at once for a disconnected controller, and the supported fallback (for example
+            // Dual Joy-Cons to a Pro Controller) would never run. Apply it here instead, as a
+            // supported-style update does for a connected controller. A controller that a layout
+            // switch disconnected on purpose (P2 on Join) is left alone while it is disconnected in
+            // a style the game supports.
+            ConnectFallbackStyle();
+        }
         ReconnectForSupportedStyles();
     }
 }

@@ -102,3 +102,58 @@ TEST_CASE("A deferred JoyCon2Link Direct reconnect uses the latest guest style u
         REQUIRE(controller.GetNpadStyleIndex() == NpadStyleIndex::JoyconDual);
     }
 }
+
+TEST_CASE("A deferred JoyCon2Link Direct reconnect applies the supported fallback when disconnected",
+          "[hid][emulated_controller][joycon2link]") {
+    DirectDualSetup setup;
+    EmulatedController controller(NpadIdType::Player1);
+    controller.ReloadFromSettings();
+    controller.SetSupportedNpadStyleTag(Style(NpadStyleIndex::JoyconDual));
+    REQUIRE(controller.IsConnected());
+    REQUIRE(controller.GetNpadStyleIndex() == NpadStyleIndex::JoyconDual);
+
+    // The game only supports Pro Controllers, so Dual Joy-Cons fall back to a Pro Controller. The
+    // configured (original) style stays Dual Joy-Cons.
+    NpadStyleTag pro_only{};
+    pro_only.fullkey.Assign(1);
+    controller.SetSupportedNpadStyleTag(pro_only);
+    REQUIRE(controller.IsConnected());
+    REQUIRE(controller.GetNpadStyleIndex() == NpadStyleIndex::Fullkey);
+
+    // A layout switch blocks reconnects.
+    controller.SetInputReconnectBlocked(true);
+
+    // The game only supports the left Joy-Con. The Pro Controller differs from the original style,
+    // so its reconnect with the original style is deferred, and the unsupported Pro Controller is
+    // disconnected. No fallback applies to a Pro Controller here.
+    controller.SetSupportedNpadStyleTag(Style(NpadStyleIndex::JoyconLeft));
+    REQUIRE_FALSE(controller.IsConnected());
+
+    // The game supports Dual Joy-Cons again, but not Pro Controllers. The controller is
+    // disconnected, so this update does nothing.
+    controller.SetSupportedNpadStyleTag(Style(NpadStyleIndex::JoyconDual));
+    REQUIRE_FALSE(controller.IsConnected());
+
+    SECTION("The replay reconnects through the fallback") {
+        // The deferred reconnect runs for a disconnected controller in an unsupported style, so it
+        // has to apply the fallback: a Pro Controller becomes Dual Joy-Cons.
+        controller.SetInputReconnectBlocked(false);
+        REQUIRE(controller.IsConnected());
+        REQUIRE(controller.GetNpadStyleIndex() == NpadStyleIndex::JoyconDual);
+    }
+
+    SECTION("No fallback is applied when the game supports none") {
+        controller.SetSupportedNpadStyleTag(Style(NpadStyleIndex::JoyconLeft));
+        controller.SetInputReconnectBlocked(false);
+        REQUIRE_FALSE(controller.IsConnected());
+    }
+
+    SECTION("A disconnected controller in a supported style is not reconnected by the replay") {
+        // For example P2, which a Join disconnects on purpose.
+        controller.SetSupportedNpadStyleTag(pro_only);
+        controller.Disconnect();
+        REQUIRE_FALSE(controller.IsConnected());
+        controller.SetInputReconnectBlocked(false);
+        REQUIRE_FALSE(controller.IsConnected());
+    }
+}
